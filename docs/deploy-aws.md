@@ -6,18 +6,18 @@ variables de entorno.
 
 ## Recursos
 
-Todo en la región **us-east-2 (Ohio)**, como pide la cátedra.
+Todo en la región **us-east-2 (Ohio)**.
 
 | Servicio | Recurso | Detalle |
 |---|---|---|
-| S3 | `grupo-7-tp-mlops-2026-...` | Datos crudos en `raw/`; el pipeline escribe `intermediate/` y `results/` |
+| S3 | `grupo-7-tp-mlops-2026-125135877685-us-east-2-an` | Datos crudos en `raw/`; el pipeline escribe `intermediate/` y `results/` |
 | EC2 | `grupo-7-2026-airflow` | `t2.small`, Ubuntu 26.04, Python 3.14, Airflow 3.3.2. Key pair `grupo-7-2026-keypair` |
 | RDS | `grupo-7-2026-rds` | PostgreSQL 18.3, `db.t4g.micro`, usuario `grupo7`. Bases `recommendations` y `airflow` |
-| ECR | `grupo-7-2026-api` | Imagen de la API, tag `latest` |
-| ECS Express Mode | `grupo-7-2026-api-v2` (cluster `default`) | Puerto 8000, health check `/health`. Reemplaza a `grupo-7-2026-api`, que se eliminó el 3/12 |
+| ECR | `grupo-7-2026-api` | Imagen de la API, tags `entrega` y `latest` |
+| ECS Express Mode | `grupo-7-2026-api-v3` (cluster `default`) | Puerto 8000, health check `/health`. Reemplaza a `grupo-7-2026-api-v2`, que se eliminó el 11/12 |
 
 - Endpoint de la RDS: `ENDPOINT-RDS`
-- URL de la API: se informa el 17/12, porque cambia cada vez que se recrea el servicio
+- URL de la API: se informa vía el Campus Virtual el 14/12.
 
 Las contraseñas y las claves de AWS no están en este repo: cada uno las tiene
 por separado.
