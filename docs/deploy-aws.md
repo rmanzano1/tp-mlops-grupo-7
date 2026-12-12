@@ -10,27 +10,27 @@ Todo en la región **us-east-2 (Ohio)**.
 
 | Servicio | Recurso | Detalle |
 |---|---|---|
-| S3 | `grupo-7-tp-mlops-2026-125135877685-us-east-2-an` | Datos crudos en `raw/`; el pipeline escribe `intermediate/` y `results/` |
+| S3 | `grupo-7-tp-mlops-2026-...` | Datos crudos en `raw/`; el pipeline escribe `intermediate/` y `results/` |
 | EC2 | `grupo-7-2026-airflow` | `t2.small`, Ubuntu 26.04, Python 3.14, Airflow 3.3.2. Key pair `grupo-7-2026-keypair` |
 | RDS | `grupo-7-2026-rds` | PostgreSQL 18.3, `db.t4g.micro`, usuario `grupo7`. Bases `recommendations` y `airflow` |
 | ECR | `grupo-7-2026-api` | Imagen de la API, tags `entrega` y `latest` |
-| ECS Express Mode | `grupo-7-2026-api-v3` (cluster `default`) | Puerto 8000, health check `/health`. Reemplaza a `grupo-7-2026-api-v2`, que se eliminó el 11/12 |
+| ECS Express Mode | `grupo-7-2026-api-v3` (cluster `default`) | Usa la imagen `entrega`. Puerto 8000, health check `/health` |
 
 - Endpoint de la RDS: `ENDPOINT-RDS`
-- URL de la API: se informa vía el Campus Virtual el 14/12.
+- URL de la API y de Airflow: se informan en la entrega del campus.
 
-Las contraseñas y las claves de AWS no están en este repo: cada uno las tiene
-por separado.
+Las contraseñas y las claves de AWS no están en este repo. Los valores en
+mayúsculas (`ID-CUENTA`, `ID-INSTANCIA`, `ENDPOINT-RDS`, `SG-...`, `DNS-EC2`)
+reemplazan a los identificadores reales.
 
 ### Red
 
 | Security group | Permite |
 |---|---|
-| `launch-wizard-12` (EC2) | SSH (22) desde cualquier IP, como en la clase |
-| `rds-ec2-9` (RDS, `SG-RDS`) | PostgreSQL (5432) solo desde `ec2-rds-9` (la EC2, `SG-EC2`) y desde `default-grupo-7-2026-api-v2-…` (la API en ECS, `SG-API`) |
+| `launch-wizard-12` (EC2) | SSH (22) desde cualquier IP, como en la clase. Para la corrección, también la UI de Airflow (8080) |
+| `rds-ec2-9` (RDS, `SG-RDS`) | PostgreSQL (5432) solo desde `ec2-rds-9` (la EC2, `SG-EC2`) y desde `default-grupo-7-2026-api-v3-…` (la API en ECS, `SG-API`) |
 
-La RDS no tiene acceso público. El puerto 8080 de Airflow no está abierto a
-internet.
+La RDS no tiene acceso público.
 
 ## Cómo se armó
 
@@ -74,21 +74,28 @@ El orden importa: la RDS se crea **después** de la EC2 para poder elegir
    - Procesos como daemons y DAG activado:
      `airflow api-server -D`, `airflow scheduler -D`, `airflow dag-processor -D`,
      `airflow dags unpause recommendations`.
-5. **ECR.** Imagen construida para x86_64 y subida desde la máquina local:
+5. **ECR.** Imagen construida para x86_64 desde este repo y subida desde la
+   máquina local:
 
    ```bash
+   REGISTRO=ID-CUENTA.dkr.ecr.us-east-2.amazonaws.com
    aws ecr create-repository --repository-name grupo-7-2026-api --region us-east-2
-   docker build --platform linux/amd64 -t ID-CUENTA.dkr.ecr.us-east-2.amazonaws.com/grupo-7-2026-api:latest api/
-   docker push ID-CUENTA.dkr.ecr.us-east-2.amazonaws.com/grupo-7-2026-api:latest
+   aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin $REGISTRO
+   docker build --platform linux/amd64 -t $REGISTRO/grupo-7-2026-api:entrega -t $REGISTRO/grupo-7-2026-api:latest api/
+   docker push $REGISTRO/grupo-7-2026-api:entrega
+   docker push $REGISTRO/grupo-7-2026-api:latest
    ```
 
-6. **ECS Express Mode.** Servicio `grupo-7-2026-api-v2` (creado el 7/12; el original
-   `grupo-7-2026-api` se eliminó el 3/12, y con el mismo nombre no se podía crear
-   mientras seguía en *Draining*). Imagen `grupo-7-2026-api:latest`, x86_64, roles
-   existentes `ecsTaskExecutionRole` y `ecsInfrastructureRoleForExpressServices`,
-   puerto 8000, health check `/health`, variables `DB_*`, 0,5 vCPU y 1 GB,
-   mínimo y máximo 1 tarea.
-7. **Regla de red API → RDS** (se agregó desde la consola el 7/12; equivalente en CLI):
+6. **ECS Express Mode.** Servicio `grupo-7-2026-api-v3`, creado el 12/12. Imagen
+   `grupo-7-2026-api:entrega`, x86_64, roles existentes `ecsTaskExecutionRole` y
+   `ecsInfrastructureRoleForExpressServices`, puerto 8000, health check
+   `/health`, variables `DB_*`, 0,5 vCPU y 1 GB, mínimo y máximo 1 tarea.
+
+   Los dos servicios anteriores (`grupo-7-2026-api` y `grupo-7-2026-api-v2`)
+   fueron eliminados el 3/12 y el 11/12. Se usó un nombre nuevo cada vez porque
+   no se puede repetir mientras el anterior sigue en *Draining*.
+7. **Regla de red API → RDS.** Cada servicio nuevo de ECS tiene su propio
+   security group, así que hay que repetirla si se vuelve a crear:
 
    ```bash
    aws ec2 authorize-security-group-ingress --region us-east-2 \
@@ -98,6 +105,9 @@ El orden importa: la RDS se crea **después** de la EC2 para poder elegir
 
 ## Apagado
 
+**Los servicios quedan pausados desde la entrega (14/12) hasta la corrección
+(17/12).** Estos pasos son para después.
+
 En este orden. Todos los comandos se corren desde una máquina con el AWS CLI
 configurado para el grupo (`aws sts get-caller-identity` tiene que mostrar
 `grupo-7-2026`).
@@ -106,10 +116,10 @@ configurado para el grupo (`aws sts get-caller-identity` tiene que mostrar
 
    ```bash
    aws ecs update-express-gateway-service --region us-east-2 \
-     --service-arn arn:aws:ecs:us-east-2:ID-CUENTA:service/default/grupo-7-2026-api-v2 \
+     --service-arn arn:aws:ecs:us-east-2:ID-CUENTA:service/default/grupo-7-2026-api-v3 \
      --scaling-target minTaskCount=0,maxTaskCount=1
    aws ecs update-service --region us-east-2 --cluster default \
-     --service grupo-7-2026-api-v2 --desired-count 0
+     --service grupo-7-2026-api-v3 --desired-count 0
    ```
 
 2. **EC2:** *Instance state → **Stop** instance*. **Nunca *Terminate***: borra
@@ -126,7 +136,10 @@ configurado para el grupo (`aws sts get-caller-identity` tiene que mostrar
    ```
 
    **AWS vuelve a encender la RDS sola a los 7 días.** Si pasa una semana
-   apagada, revisen su estado y deténganla de nuevo.
+   apagada, hay que revisar su estado y detenerla de nuevo.
+
+4. **Puerto 8080:** quitar la regla de `launch-wizard-12`, para que la UI de
+   Airflow no quede expuesta a internet.
 
 Verificación: la EC2 en `stopped`, la RDS en `stopped` y el servicio de ECS con
 0 tareas corriendo.
@@ -134,12 +147,12 @@ Verificación: la EC2 en `stopped`, la RDS en `stopped` y el servicio de ECS con
 ```bash
 aws ec2 describe-instances --region us-east-2 --instance-ids ID-INSTANCIA --query 'Reservations[0].Instances[0].State.Name'
 aws rds describe-db-instances --region us-east-2 --db-instance-identifier grupo-7-2026-rds --query 'DBInstances[0].DBInstanceStatus'
-aws ecs describe-services --region us-east-2 --cluster default --services grupo-7-2026-api-v2 --query 'services[0].runningCount'
+aws ecs describe-services --region us-east-2 --cluster default --services grupo-7-2026-api-v3 --query 'services[0].runningCount'
 ```
 
 ## Reencendido
 
-Para la corrección (jueves 17/12), conviene empezar el día anterior.
+Si se apagó algún servicio, se vuelve a levantar en este orden:
 
 1. **RDS primero** (tarda unos minutos):
 
@@ -157,12 +170,13 @@ Para la corrección (jueves 17/12), conviene empezar el día anterior.
      --query 'Reservations[0].Instances[0].PublicDnsName' --output text
    ```
 
-   El DNS público cambia cada vez que la instancia se enciende.
+   Sin una Elastic IP, el DNS público cambia cada vez que la instancia se
+   enciende, y con él la URL de Airflow.
 
 3. **Airflow** (por SSH, con el DNS nuevo):
 
    ```bash
-   ssh -i ~/.ssh/grupo-7-2026-keypair.pem ubuntu@DNS-NUEVO
+   ssh -i ~/.ssh/grupo-7-2026-keypair.pem ubuntu@DNS-EC2
    source ~/airflow-venv/bin/activate
    source ~/.bashrc
    rm -f ~/airflow/*.pid          # quedan de la sesión anterior
@@ -181,7 +195,7 @@ Para la corrección (jueves 17/12), conviene empezar el día anterior.
 
    ```bash
    aws ecs update-express-gateway-service --region us-east-2 \
-     --service-arn arn:aws:ecs:us-east-2:ID-CUENTA:service/default/grupo-7-2026-api-v2 \
+     --service-arn arn:aws:ecs:us-east-2:ID-CUENTA:service/default/grupo-7-2026-api-v3 \
      --scaling-target minTaskCount=1,maxTaskCount=1
    ```
 
@@ -197,13 +211,15 @@ Para la corrección (jueves 17/12), conviene empezar el día anterior.
 
 ### Ver la UI de Airflow
 
-El puerto 8080 no está abierto a internet. Se ve con un túnel SSH:
+Con el puerto 8080 abierto en `launch-wizard-12`, se entra desde el navegador a
+`http://DNS-EC2:8080`. Si está cerrado, se puede ver con un túnel SSH y entrando
+a http://localhost:8080:
 
 ```bash
 ssh -i ~/.ssh/grupo-7-2026-keypair.pem -L 8080:localhost:8080 ubuntu@DNS-EC2
 ```
 
-Y entrar a http://localhost:8080 con el usuario `admin`. La contraseña está en
+El usuario es `admin`. La contraseña está en
 `~/airflow/simple_auth_manager_passwords.json.generated`, dentro de la EC2.
 
 ## Errores encontrados
