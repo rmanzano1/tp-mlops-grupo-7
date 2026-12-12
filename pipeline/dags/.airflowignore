@@ -1,0 +1,3 @@
+# El paquete recommender no define DAGs: el dag-processor no necesita escanearlo.
+# (Igual se puede importar, porque la carpeta de DAGs está en el sys.path.)
+recommender/

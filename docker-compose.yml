@@ -1,0 +1,97 @@
+# Simula en local la arquitectura de AWS (S3, EC2, RDS, ECS).
+# Uso: cp .env.example .env && docker compose up --build
+
+x-db-env: &db-env
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB}
+  DB_USER: ${POSTGRES_USER}
+  DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+x-s3-env: &s3-env
+  S3_BUCKET: ${S3_BUCKET}
+  S3_ENDPOINT_URL: http://s3:9000
+  AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+  AWS_DEFAULT_REGION: us-east-1
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init/01-airflow-db.sql:/docker-entrypoint-initdb.d/01-airflow-db.sql:ro
+      - ./pipeline/dags/recommender/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  s3:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - s3data:/data
+    ports:
+      - "9000:9000"  # API S3
+      - "9001:9001"  # consola web para ver los buckets
+
+  # Corre una sola vez: crea el bucket y sube los datos crudos.
+  s3-init:
+    image: apache/airflow:3.3.2
+    entrypoint: ["python", "/opt/tp/scripts/seed_s3.py", "--src", "/opt/tp/data/raw"]
+    environment:
+      <<: *s3-env
+    volumes:
+      - ./scripts:/opt/tp/scripts:ro
+      - ./data:/opt/tp/data:ro
+    depends_on:
+      s3:
+        condition: service_started
+    restart: "no"
+
+  airflow:
+    image: apache/airflow:3.3.2
+    # standalone levanta todos los procesos de Airflow en un contenedor (en EC2 van con -D).
+    command: standalone
+    environment:
+      <<: [*db-env, *s3-env]
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      # Solo en local: UI sin login
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      # El DAG arranca activo y se pone al día solo (catchup)
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+    volumes:
+      - ./pipeline/dags:/opt/airflow/dags:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+
+  api:
+    build: ./api
+    environment:
+      <<: *db-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  s3data:

@@ -1,0 +1,11 @@
+# Entornos y secretos
+.venv/
+.env
+
+# Datos generados (se regeneran con scripts/generate_data.py)
+data/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
